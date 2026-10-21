@@ -3,7 +3,9 @@
 Install: pip install kagglehub pandas numpy scikit-learn
 Run:     python download_fusionids_datasets.py
 
-CIC-IDS2017: exactly 250,000 stratified rows across its original attack labels,
+CIC-IDS2017: exactly 250,000 stratified rows across eligible attack labels
+(excluding classes with fewer than 10 original records, and ensuring at least
+10 sampled records per retained class),
 then a stratified 70/30 train/test split. Saves only train/test CSVs and
 removes the CIC KaggleHub dataset-version cache after successful processing. Uses chunked CSV processing.
 UNSW-NB15: download only the official pre-defined train and test CSVs.
@@ -21,6 +23,7 @@ from sklearn.model_selection import train_test_split
 
 ROOT = Path(__file__).resolve().parent / 'data'
 CIC_N = 250_000
+MIN_CIC_CLASS_SIZE = 10
 TEST_SIZE = 0.30
 SEED = 42
 CHUNK_SIZE = 100_000
@@ -51,9 +54,10 @@ def class_quotas(counts: pd.Series, total: int) -> dict[str, int]:
         raise ValueError(f'Only {counts.sum():,} CIC rows found; need {total:,}.')
     expected = counts.astype(float) * (total / counts.sum())
     quotas = np.floor(expected).astype(int)
-    # Guarantee representation for small classes when feasible.
-    if total >= len(counts):
-        quotas = quotas.clip(lower=1)
+    # Every retained class must have at least 10 sampled rows.
+    if total < MIN_CIC_CLASS_SIZE * len(counts):
+        raise ValueError("Requested subset is too small for minimum class quotas.")
+    quotas = quotas.clip(lower=MIN_CIC_CLASS_SIZE)
     quotas = quotas.clip(upper=counts)
     diff = total - int(quotas.sum())
     if diff > 0:
@@ -65,7 +69,7 @@ def class_quotas(counts: pd.Series, total: int) -> dict[str, int]:
             quotas[label] += add
             diff -= add
     elif diff < 0:
-        minimum = 1 if total >= len(counts) else 0
+        minimum = MIN_CIC_CLASS_SIZE
         for label in (quotas - expected).sort_values(ascending=False).index:
             if diff == 0:
                 break
@@ -111,7 +115,11 @@ def prepare_cic() -> None:
         for label, count in chunk['Label'].value_counts().items():
             counts[label] = counts.get(label, 0) + int(count)
     counts_series = pd.Series(counts).sort_index()
-    quotas = class_quotas(counts_series, CIC_N)
+    eligible_counts = counts_series[counts_series >= MIN_CIC_CLASS_SIZE]
+    excluded_counts = counts_series[counts_series < MIN_CIC_CLASS_SIZE]
+    if not excluded_counts.empty:
+        print("Excluding original CIC classes with fewer than 10 rows:\n", excluded_counts.to_string())
+    quotas = class_quotas(eligible_counts, CIC_N)
     print('Original class counts:\n', counts_series.to_string())
     print('Subset quotas:\n', pd.Series(quotas).to_string())
 
@@ -125,6 +133,8 @@ def prepare_cic() -> None:
     for chunk in read_cic_chunks(files):
         selected_parts = []
         for label, group in chunk.groupby('Label', sort=False):
+            if label not in quotas:
+                continue
             population = remaining_population[label]
             wanted = remaining_pick[label]
             take = int(rng.hypergeometric(wanted, population - wanted, len(group)))
@@ -141,6 +151,9 @@ def prepare_cic() -> None:
     subset = pd.concat(pieces, ignore_index=True).sample(frac=1, random_state=SEED).reset_index(drop=True)
     if len(subset) != CIC_N:
         raise RuntimeError(f'Expected {CIC_N:,} rows, got {len(subset):,}.')
+
+    if (subset["Label"].value_counts() < MIN_CIC_CLASS_SIZE).any():
+        raise RuntimeError("CIC subset contains a class with fewer than 10 records.")
 
     # Stratify by attack type, not only benign/malicious, so the two splits
     # retain representation from the original attack categories.

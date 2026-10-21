@@ -1,0 +1,18 @@
+{
+  "seed": 42,
+  "dataset_signature": "c5235bf39f19c454",
+  "model_order": [
+    "mlp",
+    "random_forest",
+    "xgboost",
+    "logistic_regression"
+  ],
+  "voting_weights": [
+    0.2514542942815599,
+    0.25193798052330285,
+    0.25203495396036274,
+    0.24457277123477447
+  ],
+  "classification_threshold": 0.5,
+  "hard_voting_tie": "benign"
+}
