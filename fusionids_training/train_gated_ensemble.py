@@ -11,9 +11,14 @@ from sklearn.model_selection import train_test_split
 from sklearn.preprocessing import StandardScaler
 from torch import nn
 
-from common import (DATASETS, MODEL_ROOT, SEED, data_signature, load_dataset,
-                    make_preprocessor, report_metrics, split_training)
-from train_ensemble import MODEL_NAMES, intrusion_probabilities, load_base_models
+if __package__:
+    from .common import (DATASETS, MODEL_ROOT, SEED, data_signature, load_dataset,
+                         make_preprocessor, report_metrics, split_training)
+    from .train_ensemble import MODEL_NAMES, intrusion_probabilities, load_base_models
+else:
+    from common import (DATASETS, MODEL_ROOT, SEED, data_signature, load_dataset,
+                        make_preprocessor, report_metrics, split_training)
+    from train_ensemble import MODEL_NAMES, intrusion_probabilities, load_base_models
 
 GATE_EPOCHS = 80
 BATCH_SIZE = 512

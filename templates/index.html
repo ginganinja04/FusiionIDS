@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Analyze exported network traffic with the FusionIDS intrusion detection ensembles.">
+  <title>Traffic analysis · FusionIDS</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='dashboard.css') }}">
+  <script defer src="{{ url_for('static', filename='dashboard.js') }}"></script>
+</head>
+<body>
+  <header class="site-header">
+    <div class="frame header-inner">
+      <a class="brand" href="/">FusionIDS</a>
+      <span class="header-label">Batch analysis</span>
+    </div>
+  </header>
+
+  <main class="frame">
+    <h1>Traffic analysis</h1>
+
+    <div class="workspace">
+      <details class="panel analysis-panel" id="upload-panel" open>
+        <summary>Traffic intake</summary>
+
+        <form id="analysis-form" action="/analyze" method="post" enctype="multipart/form-data"
+              data-max-bytes="{{ max_bytes }}" data-max-rows="{{ max_rows }}">
+          <div class="configuration">
+            <div class="field">
+              <label for="dataset">Dataset format</label>
+              <select id="dataset" name="dataset">
+                {% for key, label in datasets.items() %}
+                <option value="{{ key }}">{{ label }}</option>
+                {% endfor %}
+              </select>
+            </div>
+
+            <div class="field">
+              <label for="method">Ensemble method</label>
+              <select id="method" name="method" aria-describedby="method-help">
+                {% for key, label in methods.items() %}
+                <option value="{{ key }}">{{ label }}</option>
+                {% endfor %}
+              </select>
+              <p class="help" id="method-help">Learns how much weight to give each model for each record.</p>
+            </div>
+          </div>
+
+          <div class="upload-label">
+            <label for="traffic-log">Traffic log</label>
+            <button id="template" class="text-button" type="button">Download CSV template</button>
+          </div>
+          <label class="drop-zone" id="drop-zone" for="traffic-log">
+            <input id="traffic-log" name="traffic_log" type="file" accept=".csv" aria-describedby="upload-help">
+            <span class="drop-title" id="file-label"><strong>Choose a file</strong> or drag it here</span>
+            <small id="upload-help">CSV with headers · 10 MB and {{ "{:,}".format(max_rows) }} records max</small>
+          </label>
+          <p id="template-error" class="error" role="alert" hidden></p>
+          <div class="form-footer">
+            <p class="error" id="analysis-error" role="alert" hidden></p>
+            <button class="button primary" id="run" type="submit">Run detection scan</button>
+          </div>
+        </form>
+      </details>
+
+      <section class="panel results-panel" id="results" aria-labelledby="results-title">
+        <div class="panel-header results-header">
+          <div>
+            <h2 id="results-title" tabindex="-1">Detection results</h2>
+            <p class="help" id="result-context" hidden></p>
+          </div>
+          <div class="results-actions">
+            <span class="scan-status" id="analysis-status" data-state="idle" role="status">Awaiting upload</span>
+            <button class="button secondary" id="export" type="button" hidden>Export CSV</button>
+          </div>
+        </div>
+
+        <dl class="summary" aria-label="Scan overview">
+          <div>
+            <dt>Records analyzed</dt>
+            <dd id="total">—</dd>
+          </div>
+          <div>
+            <dt>Flagged intrusions</dt>
+            <dd class="intrusion" id="flagged">—</dd>
+          </div>
+          <div>
+            <dt>Benign records</dt>
+            <dd id="benign-count">—</dd>
+          </div>
+          <div>
+            <dt>Flagged rate</dt>
+            <dd id="flagged-rate">—</dd>
+          </div>
+        </dl>
+
+        <p class="empty-state help" id="empty-results">Run a scan to see results here.</p>
+        <div id="result-data" hidden>
+          <div class="view-tabs" role="tablist" aria-label="Analysis views">
+            <button class="view-tab" id="dashboard-tab" type="button" role="tab"
+                    aria-selected="true" aria-controls="record-view">Record inspection</button>
+            <button class="view-tab" id="predictions-tab" type="button" role="tab" tabindex="-1"
+                    aria-selected="false" aria-controls="prediction-view">Detection log</button>
+          </div>
+          <div id="prediction-view" class="widget predictions-widget" role="tabpanel" aria-labelledby="predictions-tab" tabindex="0" hidden>
+            <div class="result-controls">
+              <p class="help">Model columns show the estimated probability of intrusion.</p>
+              <div class="filter">
+                <label for="filter">Show</label>
+                <select id="filter">
+                  <option value="all">All records</option>
+                  <option value="intrusion">Flagged intrusions</option>
+                  <option value="benign">Benign</option>
+                </select>
+              </div>
+            </div>
+            <div class="table-scroll" tabindex="0" aria-label="Traffic predictions">
+              <table>
+                <thead>
+                  <tr>
+                    <th scope="col">Record</th>
+                    <th scope="col">Verdict</th>
+                    <th scope="col" id="score-heading">Intrusion score</th>
+                    <th scope="col">MLP</th>
+                    <th scope="col">Random Forest</th>
+                    <th scope="col">XGBoost</th>
+                    <th scope="col">Logistic Regression</th>
+                  </tr>
+                </thead>
+                <tbody id="predictions"></tbody>
+              </table>
+            </div>
+            <div class="pagination">
+              <p class="help" id="page-info" role="status"></p>
+              <div>
+                <button type="button" class="button secondary" id="previous">Previous</button>
+                <button type="button" class="button secondary" id="next">Next</button>
+              </div>
+            </div>
+          </div>
+
+          <div id="record-view" role="tabpanel" aria-labelledby="dashboard-tab" tabindex="0"
+               data-explain-url="{{ url_for('explain') }}">
+            <div class="record-toolbar">
+              <h3 id="record-title" tabindex="-1"></h3>
+              <div class="record-controls">
+                <form id="record-jump" class="record-jump">
+                  <label for="record-number">Go to record</label>
+                  <input type="number" id="record-number" min="1" step="1" aria-describedby="record-total" required>
+                  <span class="help" id="record-total"></span>
+                  <button class="button secondary" type="submit">Go</button>
+                </form>
+                <div class="record-navigation">
+                  <button class="button secondary" id="record-previous" type="button">Previous</button>
+                  <button class="button secondary" id="record-next" type="button">Next</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="widgets">
+              <section class="widget prediction-widget" aria-labelledby="verdict-heading">
+                <h3 id="verdict-heading">Detection verdict</h3>
+                <div class="verdict-gauge" id="verdict-gauge" role="meter" aria-labelledby="gauge-label"
+                     aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+                  <div class="gauge-reading" aria-hidden="true">
+                    <span id="gauge-verdict"></span>
+                    <strong id="gauge-value"></strong>
+                  </div>
+                </div>
+                <p class="gauge-label" id="gauge-label"></p>
+                <p class="help" id="gauge-context"></p>
+              </section>
+
+              <section class="widget contributions-widget" aria-labelledby="explanation-title">
+                <h3 id="explanation-title">Feature contributions</h3>
+                <p class="help" id="explanation-status" role="status"></p>
+                <p class="error" id="explanation-error" role="alert" hidden></p>
+                <button class="button secondary retry" id="explain" type="button" hidden>Retry explanation</button>
+                <div id="explanation-output" hidden>
+                  <p class="help" id="explanation-help"></p>
+                  <ol class="contribution-list" id="contributions" aria-describedby="explanation-help"></ol>
+                </div>
+              </section>
+
+              <section class="widget traffic-widget" aria-labelledby="traffic-heading">
+                <h3 id="traffic-heading">Traffic metrics</h3>
+                <dl class="traffic-metrics" id="traffic-metrics"></dl>
+              </section>
+
+              <section class="widget model-widget" aria-labelledby="model-heading">
+                <h3 id="model-heading">Model scores</h3>
+                <p class="help">Estimated intrusion probability by model.</p>
+                <ul class="model-scores" id="model-scores"></ul>
+              </section>
+            </div>
+
+            <details class="widget record-inspector">
+              <summary>Uploaded fields</summary>
+              <div class="record-heading fields-toolbar">
+                <p class="help" id="field-count" role="status"></p>
+                <div class="field-search">
+                  <label for="field-search">Find a field</label>
+                  <input type="search" id="field-search" placeholder="Search field names">
+                </div>
+              </div>
+              <dl class="record-fields" id="record-fields"></dl>
+              <button class="button secondary" id="more-fields" type="button" hidden>Show more fields</button>
+            </details>
+          </div>
+        </div>
+      </section>
+    </div>
+  </main>
+</body>
+</html>

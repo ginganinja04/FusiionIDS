@@ -29,7 +29,27 @@ Using multiple datasets will allow the system to be evaluated across different n
 
 ## Application
 
-FusionIDS will provide a user interface through which users can submit network traffic samples for analysis. Submitted samples will be processed by the trained machine learning ensemble, which will use the individual model predictions to determine whether the network activity represents an intrusion.
+The FusionIDS dashboard accepts network traffic records and classifies each record as benign or an intrusion using the saved models.
+
+From the repository root, create a virtual environment and run the app:
+
+```bash
+python -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt "scikit-learn==1.9.1"
+python app.py
+```
+
+Open [the local dashboard](http://127.0.0.1:5000). The checked-in model files were saved with scikit-learn 1.9.1. The dashboard uses these files directly and can run without the training datasets.
+
+1. Select the schema that matches your log: CIC-IDS2017, UNSW-NB15, or NSL-KDD. Use **Download CSV template** to get the expected feature headers.
+2. Upload a UTF-8, comma-separated CSV with those headers, or a headerless NSL-KDD `.txt` export in the standard column order. Each upload can contain up to 10 MB and 10,000 records. The app expects precomputed flow features. Convert packet captures to the selected feature schema before uploading.
+3. Choose an ensemble method and run the analysis. **Record inspection** opens on the first record and shows the prediction gauge, traffic metrics, individual model scores, and up to five feature contributions. The gauge shows the ensemble score for an intrusion verdict or one minus that score for a benign verdict. Hard voting shows the fraction of models voting for the verdict.
+4. Use the record controls or select a record in **Detection log** to update the widgets. Matched traffic metrics show their contribution alongside the recorded value. Expand **Uploaded fields** to inspect the original record. **Export CSV** downloads every prediction, including rows outside the current filter.
+
+The explanation replaces one feature at a time with the training median for numeric features or the most frequent training value for categorical features. It reports the score change as a signed percentage of the full scale. Positive effects indicate that the record's value raised the score relative to its reference. Effects can overlap when features interact. Hard voting shows the change in the share of intrusion votes.
+
+The [sample uploads](sample_uploads/) folder contains synthetic logs for each format. Use `nsl_kdd_sample.csv` to try both verdict filters and pagination. Use `unsw_nb15_sample.csv` to compare ensemble methods, or upload `missing_columns.csv` with NSL-KDD selected to see a validation error.
 
 The overall system will follow the general pipeline:
 

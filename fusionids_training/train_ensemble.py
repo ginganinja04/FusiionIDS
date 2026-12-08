@@ -9,8 +9,12 @@ import numpy as np
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import f1_score
 
-from common import (DATASETS, MODEL_ROOT, SEED, data_signature, load_dataset,
-                    split_training, model_path, load_model, report_metrics)
+if __package__:
+    from .common import (DATASETS, MODEL_ROOT, SEED, data_signature, load_dataset,
+                         split_training, model_path, load_model, report_metrics)
+else:
+    from common import (DATASETS, MODEL_ROOT, SEED, data_signature, load_dataset,
+                        split_training, model_path, load_model, report_metrics)
 
 MODEL_NAMES = ("mlp", "random_forest", "xgboost", "logistic_regression")
 
